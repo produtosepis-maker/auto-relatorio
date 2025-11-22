@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <title>Dados Meteorológicos Extremos - Múltiplos Mapas</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet-easybutton@2/src/easy-button.css">
+    <script src="https://cdn.jsdelivr.net/npm/leaflet-easybutton@2/src/easy-button.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f4f4f4;
+            color: #333;
+        }
+        .container {
+            max-width: 1600px;
+            margin: auto;
+            padding: 0 15px;
+        }
+        h1, h2 {
+            text-align: center;
+            color: #00796b;
+            margin: 20px 0;
+        }
+        .map-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        .map-wrapper {
+            background-color: #fff;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            padding: 10px;
+            height: 400px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .map-title {
+            text-align: center;
+            font-weight: bold;
+            margin-bottom: 5px;
+            font-size: 1.1em;
+        }
+        .map-container {
+            width: 100%;
+            height: calc(100% - 30px);
+            border-radius: 8px;
+        }
+        .controls-and-summary {
+            background-color: #fff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            margin-bottom: 20px;
+        }
+        .map-controls {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        .map-controls button, .map-controls input {
+            padding: 8px 15px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            cursor: pointer;
+            background-color: #fff;
+            transition: background-color 0.2s, box-shadow 0.2s;
+        }
+        .map-controls button:hover {
+            background-color: #e9e9e9;
+        }
+        .summary-box {
+            background-color: #eaf6f4;
+            border: 1px solid #00796b;
+            padding: 15px;
+            border-radius: 8px;
+            line-height: 1.6;
+            margin-top: 15px;
+        }
+        .summary-box h3 {
+            margin-top: 0;
+            color: #00796b;
+        }
+        .legend {
+            line-height: 1.5;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 10px;
+            border-radius: 5px;
+            box-shadow: 0 0 15px rgba(0, 0, 0, 0.2);
+            font-size: 0.9em;
+        }
+        .legend h4 {
+            margin: 0 0 10px;
+            color: #333;
+        }
+        .legend i {
+            width: 18px;
+            height: 18px;
+            float: left;
+            margin-right: 8px;
+            opacity: 0.7;
+            border-radius: 50%;
+        }
+        .loading-animation {
+            text-align: center;
+            margin-top: 50px;
+            display: none;
+        }
+        .loading-animation img {
+            width: 50px;
+            height: 50px;
+        }
+        .play-pause-buttons {
+            display: flex;
+            gap: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Dados Meteorológicos Extremos - Múltiplos Mapas</h1>
+        <p class="map-note" style="text-align: center;">Clique nos ícones para ver os dados da estação. Use os controles abaixo para navegar entre as datas.</p>
+
+        <div class="controls-and-summary">
+            <div class="map-controls">
+                <button id="prevDayBtn">Retroceder 1 Dia</button>
+                <input type="date" id="dateSelector">
+                <button id="nextDayBtn">Avançar 1 Dia</button>
+                <div class="play-pause-buttons">
+                    <button id="playBtn" style="background-color: #4CAF50; color: white;">▶️ Tocar Resumo</button>
+                    <button id="pauseBtn" style="background-color: #f44336; color: white;">⏸️ Pausar</button>
+                </div>
+            </div>
+            <div class="loading-animation" id="loading">
+                <img src="https://i.imgur.com/u7sA5mF.gif" alt="Carregando...">
+                <p>Carregando dados, por favor aguarde...</p>
+            </div>
+            <div id="summary-box" class="summary-box" style="display: none;">
+                <h3>Análise Resumida dos Dados</h3>
+                <p id="summary-content"></p>
+            </div>
+        </div>
+
+        <div class="map-grid">
+        </div>
+    </div>
+    <script>
+        const API_BASE_URL = "https://apitempo.inmet.gov.br/token/estacao/dados";
+        const API_TOKEN = "bDVzUzNIdEVUeXJMS3R6RmRZTDJjaFBLMDh3SU5yQk0=l5sS3HtETyrLKtzFdYL2chPK08wINrBM";
+
+        const mapGrid = document.querySelector('.map-grid');
+        const prevDayBtn = document.getElementById('prevDayBtn');
+        const nextDayBtn = document.getElementById('nextDayBtn');
+        const dateSelector = document.getElementById('dateSelector');
+        const playBtn = document.getElementById('playBtn');
+        const pauseBtn = document.getElementById('pauseBtn');
+        const LOADING_ANIMATION = document.getElementById('loading');
+        const SUMMARY_BOX = document.getElementById('summary-box');
+        const SUMMARY_CONTENT = document.getElementById('summary-content');
+
+        let currentDate = new Date();
+        let allStationsData = [];
+        let maps = {};
+        let markerGroups = {};
+        let legends = {};
+        let synth = window.speechSynthesis;
+        let utterance = null;
+
+        const VARIABLES = [
+            'CHUVA', 'TEM_MAX', 'TEM_MIN', 'UMD_MAX', 'UMD_MIN', 
+            'VEN_VEL', 'PRE_MAX', 'PRE_MIN', 'RAD_GLO', 'PTO_MAX', 'PTO_MIN'
+        ];
+
+        const LEGEND_COLORS = {
+            'CHUVA': { name: 'Chuva Total', unit: 'mm', grades: [0, 5, 15, 30, 50], colors: ['#a6d96a', '#44c77c', '#00b8d9', '#0074D9', '#003366'], labels: ['0-5', '5-15', '15-30', '30-50', '> 50'] },
+            'TEM_MAX': { name: 'Temperatura Máxima', unit: '°C', grades: [0, 15, 25, 35, 40], colors: ['#3D5A80', '#5D79AE', '#98C1D9', '#F9A51F', '#D32F2F'], labels: ['< 15', '15-25', '25-35', '35-40', '> 40'] },
+            'TEM_MIN': { name: 'Temperatura Mínima', unit: '°C', grades: [-10, 0, 10, 20, 30], colors: ['#4d004d', '#7f307f', '#a875a8', '#d0abd0', '#e6e6e6'], labels: ['< 0', '0-10', '10-20', '20-30', '> 30'] },
+            'UMD_MAX': { name: 'Umidade Relativa Máxima', unit: '%', grades: [0, 30, 50, 70, 90], colors: ['#d73027', '#fc8d59', '#fee08b', '#d9ef8b', '#66bd63'], labels: ['< 30', '30-50', '50-70', '70-90', '> 90'] },
+            'UMD_MIN': { name: 'Umidade Relativa Mínima', unit: '%', grades: [0, 20, 40, 60, 80], colors: ['#D32F2F', '#FF7043', '#FFCA28', '#66BB6A', '#00B8D9'], labels: ['< 20', '20-40', '40-60', '60-80', '> 80'] },
+            'VEN_VEL': { name: 'Velocidade do Vento', unit: 'km/h', grades: [0, 10, 20, 40, 60], colors: ['#e0f7fa', '#80deea', '#26c6da', '#00acc1', '#00838f'], labels: ['0-10', '10-20', '20-40', '40-60', '> 60'] },
+            'PRE_MAX': { name: 'Pressão Máxima', unit: 'hPa', grades: [900, 950, 1000, 1010, 1020], colors: ['#d53e4f', '#f46d43', '#fdae61', '#fee08b', '#e6f598'], labels: ['< 950', '950-1000', '1000-1010', '1010-1020', '> 1020'] },
+            'PRE_MIN': { name: 'Pressão Mínima', unit: 'hPa', grades: [900, 950, 1000, 1010, 1020], colors: ['#e6f598', '#fee08b', '#fdae61', '#f46d43', '#d53e4f'], labels: ['< 950', '950-1000', '1000-1010', '1010-1020', '> 1020'] },
+            'RAD_GLO': { name: 'Radiação Solar Global', unit: 'kJ/m²', grades: [0, 500, 1000, 1500, 2000], colors: ['#e0f2f1', '#80cbc4', '#4db6ac', '#26a69a', '#00897b'], labels: ['0-500', '500-1000', '1000-1500', '1500-2000', '> 2000'] },
+            'PTO_MAX': { name: 'Ponto de Orvalho Máximo', unit: '°C', grades: [0, 10, 15, 20, 25], colors: ['#F7F7F7', '#C6DBEF', '#9ECAE1', '#6BAED6', '#3182BD'], labels: ['< 10', '10-15', '15-20', '20-25', '> 25'] },
+            'PTO_MIN': { name: 'Ponto de Orvalho Mínimo', unit: '°C', grades: [-10, 0, 5, 10, 15], colors: ['#3182BD', '#6BAED6', '#9ECAE1', '#C6DBEF', '#F7F7F7'], labels: ['< 0', '0-5', '5-10', '10-15', '> 15'] }
+        };
+
+        function createMapElements() {
+            VARIABLES.forEach(variable => {
+                const mapId = `map-${variable}`;
+                const varInfo = LEGEND_COLORS[variable];
+                const mapWrapper = document.createElement('div');
+                mapWrapper.className = 'map-wrapper';
+                mapWrapper.innerHTML = `<div class="map-title">${varInfo.name} (${varInfo.unit})</div><div id="${mapId}" class="map-container"></div>`;
+                mapGrid.appendChild(mapWrapper);
+
+                const newMap = L.map(mapId).setView([-14.235, -51.9253], 4);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                }).addTo(newMap);
+
+                maps[variable] = newMap;
+                markerGroups[variable] = L.layerGroup().addTo(newMap);
+                updateLegend(variable);
+            });
+        }
+
+        function formatDate(date) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+        
+        function formatHour(hour) {
+            const h = String(hour).padStart(4, '0');
+            return `${h.substring(0, 2)} horas`;
+        }
+
+        function getVariableInfo(variable) {
+            return LEGEND_COLORS[variable] || { name: 'Variável Desconhecida', unit: '', colors: [], grades: [] };
+        }
+
+        function getColorForValue(variable, value) {
+            const varInfo = getVariableInfo(variable);
+            for (let i = 0; i < varInfo.grades.length; i++) {
+                if (value <= varInfo.grades[i]) {
+                    return varInfo.colors[i];
+                }
+            }
+            return varInfo.colors[varInfo.colors.length - 1];
+        }
+
+        function createMapMarkers() {
+            VARIABLES.forEach(variable => {
+                markerGroups[variable].clearLayers();
+                const variableInfo = getVariableInfo(variable);
+                                        
+                const mapData = allStationsData.filter(d => 
+                    d.VL_LATITUDE && d.VL_LONGITUDE && d[variable] !== undefined &&
+                    d[variable] !== Infinity && d[variable] !== -Infinity && d[variable] !== null
+                );
+
+                mapData.forEach(station => {
+                    const value = station[variable] !== null ? station[variable] : null;
+                    const lat = parseFloat(station.VL_LATITUDE);
+                    const lon = parseFloat(station.VL_LONGITUDE);
+                    const time = station[`${variable}_HR`];
+
+                    if (isNaN(lat) || isNaN(lon) || value === null) return;
+
+                    const popupContent = `
+                        <h3>${station.DC_NOME} - ${station.UF}</h3>
+                        <p><strong>${variableInfo.name}:</strong> ${value.toFixed(2)} ${variableInfo.unit} ${time ? `(às ${formatHour(time)})` : ''}</p>
+                        <hr style="margin: 5px 0;">
+                        <p><strong>Chuva:</strong> ${station.CHUVA.toFixed(2)} mm</p>
+                        <p><strong>Temp. Máx:</strong> ${station.TEM_MAX.toFixed(1)} °C ${station.TEM_MAX_HR ? `(às ${formatHour(station.TEM_MAX_HR)})` : ''}</p>
+                        <p><strong>Temp. Mín:</strong> ${station.TEM_MIN.toFixed(1)} °C ${station.TEM_MIN_HR ? `(às ${formatHour(station.TEM_MIN_HR)})` : ''}</p>
+                        <p><strong>Umidade Máx:</strong> ${station.UMD_MAX.toFixed(0)} % ${station.UMD_MAX_HR ? `(às ${formatHour(station.UMD_MAX_HR)})` : ''}</p>
+                        <p><strong>Umidade Mín:</strong> ${station.UMD_MIN.toFixed(0)} % ${station.UMD_MIN_HR ? `(às ${formatHour(station.UMD_MIN_HR)})` : ''}</p>
+                        <p><strong>Vento:</strong> ${station.VEN_VEL.toFixed(1)} km/h ${station.VEN_VEL_HR ? `(às ${formatHour(station.VEN_VEL_HR)})` : ''}</p>
+                        <p><strong>Pressão Máx:</strong> ${station.PRE_MAX.toFixed(1)} hPa ${station.PRE_MAX_HR ? `(às ${formatHour(station.PRE_MAX_HR)})` : ''}</p>
+                        <p><strong>Pressão Mín:</strong> ${station.PRE_MIN.toFixed(1)} hPa ${station.PRE_MIN_HR ? `(às ${formatHour(station.PRE_MIN_HR)})` : ''}</p>
+                        <p><strong>Radiação:</strong> ${station.RAD_GLO.toFixed(0)} kJ/m² ${station.RAD_GLO_HR ? `(às ${formatHour(station.RAD_GLO_HR)})` : ''}</p>
+                        <p><strong>Ponto de Orvalho Máx:</strong> ${station.PTO_MAX.toFixed(1)} °C ${station.PTO_MAX_HR ? `(às ${formatHour(station.PTO_MAX_HR)})` : ''}</p>
+                        <p><strong>Ponto de Orvalho Mín:</strong> ${station.PTO_MIN.toFixed(1)} °C ${station.PTO_MIN_HR ? `(às ${formatHour(station.PTO_MIN_HR)})` : ''}</p>
+                    `;
+
+                    const customIcon = L.divIcon({
+                        className: 'custom-div-icon',
+                        html: `<div style="background-color:${getColorForValue(variable, value)}; border-radius: 50%; width: 20px; height: 20px; border: 2px solid #fff; box-shadow: 0 0 5px rgba(0,0,0,0.5);"></div>`,
+                        iconSize: [20, 20],
+                        iconAnchor: [10, 10]
+                    });
+                                            
+                    L.marker([lat, lon], { icon: customIcon })
+                        .addTo(markerGroups[variable])
+                        .bindPopup(popupContent);
+                });
+            });
+        }
+
+        function updateLegend(variable) {
+            const varInfo = getVariableInfo(variable);
+            const map = maps[variable];
+                                        
+            if (legends[variable]) {
+                map.removeControl(legends[variable]);
+            }
+
+            legends[variable] = L.control({ position: 'bottomright' });
+
+            legends[variable].onAdd = function () {
+                const div = L.DomUtil.create('div', 'info legend');
+                const grades = varInfo.grades;
+                const colors = varInfo.colors;
+                const labels = varInfo.labels;
+                let html = `<h4>${varInfo.name}</h4>`;
+
+                for (let i = 0; i < colors.length; i++) {
+                    html += `<i style="background:${colors[i]}"></i> ${labels[i]}<br>`;
+                }
+                div.innerHTML = html;
+                return div;
+            };
+
+            legends[variable].addTo(map);
+        }
+
+        function generateAnalysisSummary() {
+            if (allStationsData.length === 0) {
+                SUMMARY_CONTENT.textContent = "Não há dados disponíveis para análise.";
+                return;
+            }
+
+            let summary = '';
+                                        
+            const extremeValues = {
+                'CHUVA': { value: -1, station: null, desc: 'precipitação total' },
+                'TEM_MAX': { value: -Infinity, station: null, time: null, desc: 'temperatura máxima' },
+                'TEM_MIN': { value: Infinity, station: null, time: null, desc: 'temperatura mínima' },
+                'UMD_MIN': { value: Infinity, station: null, time: null, desc: 'umidade relativa mínima' },
+                'VEN_VEL': { value: -Infinity, station: null, time: null, desc: 'velocidade do vento' }
+            };
+
+            allStationsData.forEach(station => {
+                if (station.CHUVA > extremeValues.CHUVA.value) {
+                    extremeValues.CHUVA.value = station.CHUVA;
+                    extremeValues.CHUVA.station = station;
+                }
+                if (station.TEM_MAX > extremeValues.TEM_MAX.value) {
+                    extremeValues.TEM_MAX.value = station.TEM_MAX;
+                    extremeValues.TEM_MAX.station = station;
+                    extremeValues.TEM_MAX.time = station.TEM_MAX_HR;
+                }
+                if (station.TEM_MIN < extremeValues.TEM_MIN.value) {
+                    extremeValues.TEM_MIN.value = station.TEM_MIN;
+                    extremeValues.TEM_MIN.station = station;
+                    extremeValues.TEM_MIN.time = station.TEM_MIN_HR;
+                }
+                if (station.UMD_MIN < extremeValues.UMD_MIN.value) {
+                    extremeValues.UMD_MIN.value = station.UMD_MIN;
+                    extremeValues.UMD_MIN.station = station;
+                    extremeValues.UMD_MIN.time = station.UMD_MIN_HR;
+                }
+                if (station.VEN_VEL > extremeValues.VEN_VEL.value) {
+                    extremeValues.VEN_VEL.value = station.VEN_VEL;
+                    extremeValues.VEN_VEL.station = station;
+                    extremeValues.VEN_VEL.time = station.VEN_VEL_HR;
+                }
+            });
+
+            summary += `Análise dos dados meteorológicos para o dia ${formatDate(currentDate)}.\n\n`;
+            
+            if (extremeValues.CHUVA.station) {
+                summary += `A maior precipitação registrada foi de ${extremeValues.CHUVA.value.toFixed(2)} milímetros, na estação de ${extremeValues.CHUVA.station.DC_NOME} no estado de ${extremeValues.CHUVA.station.UF}. \n\n`;
+            }
+            
+            if (extremeValues.TEM_MAX.station) {
+                summary += `A temperatura máxima mais alta atingiu ${extremeValues.TEM_MAX.value.toFixed(1)} graus Celsius na cidade de ${extremeValues.TEM_MAX.station.DC_NOME}, ${extremeValues.TEM_MAX.time ? `registrada às ${formatHour(extremeValues.TEM_MAX.time)}` : 'sem horário especificado'}. \n\n`;
+            }
+
+            if (extremeValues.TEM_MIN.station) {
+                summary += `A temperatura mínima mais baixa foi de ${extremeValues.TEM_MIN.value.toFixed(1)} graus Celsius em ${extremeValues.TEM_MIN.station.DC_NOME}, ${extremeValues.TEM_MIN.time ? `registrada às ${formatHour(extremeValues.TEM_MIN.time)}` : 'sem horário especificado'}. \n\n`;
+            }
+
+            if (extremeValues.UMD_MIN.station) {
+                summary += `A menor umidade relativa do ar foi de ${extremeValues.UMD_MIN.value.toFixed(0)} por cento em ${extremeValues.UMD_MIN.station.DC_NOME}, ${extremeValues.UMD_MIN.time ? `registrada às ${formatHour(extremeValues.UMD_MIN.time)}` : 'sem horário especificado'}. \n\n`;
+            }
+
+            if (extremeValues.VEN_VEL.station) {
+                summary += `E a velocidade do vento mais alta foi de ${extremeValues.VEN_VEL.value.toFixed(1)} quilômetros por hora, na estação de ${extremeValues.VEN_VEL.station.DC_NOME}, ${extremeValues.VEN_VEL.time ? `registrada às ${formatHour(extremeValues.VEN_VEL.time)}` : 'sem horário especificado'}.`;
+            }
+                                        
+            SUMMARY_CONTENT.textContent = summary;
+            SUMMARY_BOX.style.display = 'block';
+        }
+
+        function speakSummary() {
+            if (synth.speaking) {
+                synth.cancel();
+            }
+            const textToSpeak = SUMMARY_CONTENT.textContent;
+            utterance = new SpeechSynthesisUtterance(textToSpeak);
+            utterance.lang = 'pt-BR';
+            
+            // Adiciona o evento para desabilitar o botão de play quando a fala terminar
+            utterance.onend = () => {
+                playBtn.disabled = false;
+                pauseBtn.disabled = true;
+            };
+
+            playBtn.disabled = true;
+            pauseBtn.disabled = false;
+            synth.speak(utterance);
+        }
+
+        function pauseSpeaking() {
+            if (synth.speaking && !synth.paused) {
+                synth.pause();
+                playBtn.disabled = false;
+                pauseBtn.textContent = '▶️ Retomar';
+            } else if (synth.paused) {
+                synth.resume();
+                playBtn.disabled = true;
+                pauseBtn.textContent = '⏸️ Pausar';
+            }
+        }
+        
+        async function fetchAndProcessData(date) {
+            LOADING_ANIMATION.style.display = 'block';
+            SUMMARY_BOX.style.display = 'none';
+            // Cancelar a fala anterior se houver
+            if (synth.speaking) {
+                synth.cancel();
+            }
+            playBtn.disabled = false;
+            pauseBtn.disabled = true;
+            pauseBtn.textContent = '⏸️ Pausar';
+
+            const today = new Date(date);
+            const yesterday = new Date(date);
+            yesterday.setDate(date.getDate() - 1);
+
+            const todayFormatted = formatDate(today);
+            const yesterdayFormatted = formatDate(yesterday);
+
+            const allData = await Promise.all([
+                fetchDataInMet(today, todayFormatted, 'today'),
+                fetchDataInMet(yesterday, yesterdayFormatted, 'yesterday')
+            ]).then(results => results.flat());
+
+            if (allData.length === 0) {
+                LOADING_ANIMATION.innerHTML = `<p style="color: red;">Não foi possível carregar os dados para ${todayFormatted}. Por favor, tente outra data ou mais tarde.</p>`;
+                return;
+            }
+
+            const stationsData = processRawData(allData, today, todayFormatted, yesterdayFormatted);
+            allStationsData = Object.values(stationsData);
+            createMapMarkers();
+            generateAnalysisSummary();
+            
+            LOADING_ANIMATION.style.display = 'none';
+        }
+
+        async function fetchDataInMet(date, dateFormatted, period) {
+            const requests = [];
+            let startHour, endHour;
+            
+            if (period === 'today') {
+                startHour = 0;
+                endHour = date.getUTCHours() * 100; // Ajuste para pegar apenas a hora cheia
+            } else {
+                startHour = 1300;
+                endHour = 2300;
+            }
+
+            for (let i = startHour; i <= endHour; i += 100) {
+                const hourFormatted = String(i).padStart(4, '0');
+                const url = `${API_BASE_URL}/${dateFormatted}/${hourFormatted}/${API_TOKEN}`;
+                requests.push(fetch(url).then(res => res.json()).catch(() => []));
+            }
+            return (await Promise.all(requests)).flat();
+        }
+
+        function processRawData(data, today, todayFormatted, yesterdayFormatted) {
+            const stationsData = {};
+            data.forEach(current => {
+                if (!current || Object.keys(current).length === 0) return;
+                const stationId = current.CD_ESTACAO;
+                
+                if (!stationsData[stationId]) {
+                    stationsData[stationId] = {
+                        CD_ESTACAO: stationId,
+                        DC_NOME: current.DC_NOME,
+                        UF: current.UF,
+                        VL_LATITUDE: parseFloat(current.VL_LATITUDE),
+                        VL_LONGITUDE: parseFloat(current.VL_LONGITUDE),
+                        CHUVA: 0,
+                        TEM_MAX: -Infinity, TEM_MAX_HR: null,
+                        TEM_MIN: Infinity, TEM_MIN_HR: null,
+                        UMD_MAX: -Infinity, UMD_MAX_HR: null,
+                        UMD_MIN: Infinity, UMD_MIN_HR: null,
+                        VEN_VEL: -Infinity, VEN_VEL_HR: null,
+                        PRE_MAX: -Infinity, PRE_MAX_HR: null,
+                        PRE_MIN: Infinity, PRE_MIN_HR: null,
+                        RAD_GLO: -Infinity, RAD_GLO_HR: null,
+                        PTO_MAX: -Infinity, PTO_MAX_HR: null,
+                        PTO_MIN: Infinity, PTO_MIN_HR: null
+                    };
+                }
+
+                const s = stationsData[stationId];
+                const hour = parseInt(current.HR_MEDICAO);
+                const temMax = parseFloat(current.TEM_MAX);
+                const temMin = parseFloat(current.TEM_MIN);
+                const umdMax = parseFloat(current.UMD_MAX);
+                const umdMin = parseFloat(current.UMD_MIN);
+                const venVel = parseFloat(current.VEN_VEL);
+                const preMax = parseFloat(current.PRE_MAX);
+                const preMin = parseFloat(current.PRE_MIN);
+                const radGlo = parseFloat(current.RAD_GLO);
+                const ptoMax = parseFloat(current.PTO_MAX);
+                const ptoMin = parseFloat(current.PTO_MIN);
+
+                if ((current.DT_MEDICAO === yesterdayFormatted && hour >= 1300) || (current.DT_MEDICAO === todayFormatted && hour <= today.getUTCHours() * 100)) {
+                    s.CHUVA += parseFloat(current.CHUVA) || 0;
+                }
+                
+                if (current.DT_MEDICAO === todayFormatted) {
+                    if (!isNaN(temMax) && temMax > s.TEM_MAX) { s.TEM_MAX = temMax; s.TEM_MAX_HR = hour; }
+                    if (!isNaN(temMin) && temMin < s.TEM_MIN) { s.TEM_MIN = temMin; s.TEM_MIN_HR = hour; }
+                    if (!isNaN(umdMax) && umdMax > s.UMD_MAX) { s.UMD_MAX = umdMax; s.UMD_MAX_HR = hour; }
+                    if (!isNaN(umdMin) && umdMin < s.UMD_MIN) { s.UMD_MIN = umdMin; s.UMD_MIN_HR = hour; }
+                    if (!isNaN(venVel) && venVel > s.VEN_VEL) { s.VEN_VEL = venVel; s.VEN_VEL_HR = hour; }
+                    if (!isNaN(preMax) && preMax > s.PRE_MAX) { s.PRE_MAX = preMax; s.PRE_MAX_HR = hour; }
+                    if (!isNaN(preMin) && preMin < s.PRE_MIN) { s.PRE_MIN = preMin; s.PRE_MIN_HR = hour; }
+                    if (!isNaN(radGlo) && radGlo > 0 && radGlo > s.RAD_GLO) { s.RAD_GLO = radGlo; s.RAD_GLO_HR = hour; }
+                    if (!isNaN(ptoMax) && ptoMax > s.PTO_MAX) { s.PTO_MAX = ptoMax; s.PTO_MAX_HR = hour; }
+                    if (!isNaN(ptoMin) && ptoMin < s.PTO_MIN) { s.PTO_MIN = ptoMin; s.PTO_MIN_HR = hour; }
+                }
+            });
+            return stationsData;
+        }
+
+        function updateDateAndFetchData() {
+            const dateStr = formatDate(currentDate);
+            dateSelector.value = dateStr;
+            fetchAndProcessData(currentDate);
+        }
+
+        prevDayBtn.addEventListener('click', () => {
+            currentDate.setDate(currentDate.getDate() - 1);
+            updateDateAndFetchData();
+        });
+
+        nextDayBtn.addEventListener('click', () => {
+            currentDate.setDate(currentDate.getDate() + 1);
+            updateDateAndFetchData();
+        });
+
+        dateSelector.addEventListener('change', (event) => {
+            const newDate = new Date(event.target.value + 'T00:00:00');
+            currentDate = newDate;
+            updateDateAndFetchData();
+        });
+
+        playBtn.addEventListener('click', speakSummary);
+        pauseBtn.addEventListener('click', pauseSpeaking);
+
+        document.addEventListener('DOMContentLoaded', () => {
+            createMapElements();
+            const todayFormatted = formatDate(currentDate);
+            dateSelector.value = todayFormatted;
+            updateDateAndFetchData();
+        });
+
+    </script>
+</body>
+</html>
